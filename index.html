@@ -65,7 +65,7 @@ button.alt{background:#2a9df4;font-size:19px;padding:14px 20px}
     <button id="play">Play</button>
     <p class="best" id="best0"></p>
     <p class="chal" id="chal" hidden></p>
-    <p class="tag">v1.1</p>
+    <p class="tag">v1.2</p>
   </div>
   <div class="card" id="over" hidden>
     <div class="panel">
@@ -74,7 +74,7 @@ button.alt{background:#2a9df4;font-size:19px;padding:14px 20px}
       <div class="row"><span>Best<span id="nb"></span></span><b id="fb">0</b></div>
     </div>
     <p class="chal" id="verdict" hidden></p>
-    <div class="btns"><button id="again">Again</button><button id="share" class="alt">Share</button><button id="copy" class="alt">Copy link</button></div>
+    <div class="btns"><button id="again">Again</button><button id="share" class="alt">Share</button></div>
     <p class="toast" id="toast" hidden>Copied! Paste it to a friend.</p>
     <textarea id="shareTxt" readonly hidden></textarea>
   </div>
@@ -97,12 +97,14 @@ let lastScore=0;
 const shareMsg=()=>`I dodged ${lastScore} asteroids in Falling Sky ☄️ Think you can beat me?`;
 const shareUrl=()=>`${URL0}#beat-${lastScore}`;
 const shareBtn=document.getElementById('share');
-if(!navigator.share)shareBtn.hidden=true;
 shareBtn.onclick=async()=>{
-  try{await navigator.share({title:'Falling Sky',text:shareMsg(),url:shareUrl()})}
-  catch(e){if(e&&e.name!=='AbortError')document.getElementById('copy').click()}
+  if(navigator.share){
+    try{await navigator.share({title:'Falling Sky',text:shareMsg(),url:shareUrl()});return}
+    catch(e){if(e&&e.name==='AbortError')return}
+  }
+  copyShare();
 };
-document.getElementById('copy').onclick=async()=>{
+const copyShare=async()=>{
   const txt=`${shareMsg()} ${shareUrl()}`;
   const toast=document.getElementById('toast'),ta=document.getElementById('shareTxt');
   try{await navigator.clipboard.writeText(txt);toast.hidden=false;ta.hidden=true}
