@@ -1,5 +1,5 @@
 // Offline support: cache the game shell, serve cache first, refresh in background.
-const CACHE = 'falling-sky-v2';
+const CACHE = 'falling-sky-v3';
 const FILES = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
