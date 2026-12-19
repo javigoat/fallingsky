@@ -69,7 +69,7 @@ button.alt{background:#2a9df4;font-size:19px;padding:14px 20px}
     <button id="play">Play</button>
     <p class="best" id="best0"></p>
     <p class="chal" id="chal" hidden></p>
-    <p class="tag">v1.4</p>
+    <p class="tag">v1.5</p>
   </div>
   <div class="card" id="over" hidden>
     <div class="panel">
@@ -203,13 +203,33 @@ let player=null,rocks=[],parts=[],state='menu',score=0,t=0,spawnT=0,shake=0,targ
 
 function reset(){player={x:W/2,vx:0,run:0};rocks=[];parts=[];score=0;t=0;spawnT=.6;shake=0;targetX=null}
 
+// ---- Balance knobs: hard from the start, then only a gentle climb ----
+const TUNE={
+  gapStart:.62, gapMin:.46, gapRampSec:150,   // seconds between asteroids
+  speedMin:290, speedMax:345,                 // starting fall speed (px/s)
+  speedRamp:.5, speedRampCap:45,              // extra speed per second survived, and its cap
+  aim:.45,                                    // chance an asteroid aims at you
+  angMin:.25, angMax:.75,                     // tilt from vertical (radians)
+  rMin:15, rMax:28,                           // asteroid size
+  tail:3.0                                    // lethal flame tail length (x asteroid radius)
+};
+function tailOf(r){const m=Math.hypot(r.vx,r.vy),ux=r.vx/m,uy=r.vy/m;return{ux,uy,L:r.r*TUNE.tail}}
+function hitsPlayer(r){
+  const {ux,uy,L}=tailOf(r),gy=groundY,x=player.x;
+  const pts=[[x,gy-43,9],[x,gy-31,5],[x,gy-20,5],[x,gy-8,5]];
+  for(const[px,py,pr]of pts){
+    const dx=px-r.x,dy=py-r.y;
+    if(dx*dx+dy*dy<(r.r*.85+pr)**2)return true;          // rock body
+    const k=-(dx*ux+dy*uy);                                 // distance back along the tail
+    if(k>0&&k<L){const ox=dx+ux*k,oy=dy+uy*k,tr=r.r*(.6-.45*k/L);if(ox*ox+oy*oy<(tr+pr)**2)return true}
+  }
+  return false;
+}
 function spawn(){
-  const diff=Math.min(t/60,1);
-  const r=rnd(14,24+diff*14);
-  // aim at a ground point (sometimes right at the player), come in at an angle
-  const tx=Math.random()<.35+diff*.25?player.x+rnd(-30,30):rnd(10,W-10);
-  const ang=rnd(.25,.45+diff*.4)*(Math.random()<.5?-1:1); // radians from vertical
-  const sp=rnd(200,260)+t*9;
+  const r=rnd(TUNE.rMin,TUNE.rMax);
+  const tx=Math.random()<TUNE.aim?player.x+rnd(-30,30):rnd(10,W-10);
+  const ang=rnd(TUNE.angMin,TUNE.angMax)*(Math.random()<.5?-1:1);
+  const sp=rnd(TUNE.speedMin,TUNE.speedMax)+Math.min(t*TUNE.speedRamp,TUNE.speedRampCap);
   const dist=groundY+r+10;
   const sx=tx-Math.tan(ang)*dist;
   rocks.push({x:sx,y:-r-10,r,vy:Math.cos(ang)*sp,vx:Math.sin(ang)*sp,rot:rnd(0,6.28),vr:rnd(-3,3),
@@ -253,17 +273,13 @@ function update(dt){
     player.x=Math.min(Math.max(player.x,16),W-16);
     const mv=player.x-ox;player.run+=Math.abs(mv)*.12;player.dir=mv>.3?1:mv<-.3?-1:(player.dir||1);player.moving=Math.abs(mv)>.3;
     SFX.speed(t);
-    spawnT-=dt;if(spawnT<=0){spawn();spawnT=Math.max(.2,.8-t*.014)*rnd(.7,1.2)}
+    spawnT-=dt;if(spawnT<=0){spawn();spawnT=Math.max(TUNE.gapMin,TUNE.gapStart-(TUNE.gapStart-TUNE.gapMin)*t/TUNE.gapRampSec)*rnd(.75,1.25)}
   }
   for(const r of rocks){
     r.y+=r.vy*dt;r.x+=r.vx*dt;r.rot+=r.vr*dt;
     if(state==='play'){
-      // hitbox: head circle + body box
-      const hx=player.x,hy=groundY-44,dx=r.x-hx,dy=r.y-hy;
-      const hitHead=dx*dx+dy*dy<(r.r*.85+9)**2;
-      const cx=Math.max(player.x-7,Math.min(r.x,player.x+7)),cy=Math.max(groundY-36,Math.min(r.y,groundY-4));
-      const hitBody=(r.x-cx)**2+(r.y-cy)**2<(r.r*.82)**2;
-      if(hitHead||hitBody){die();break}
+      // rock + flame tail (tapered capsule) vs stick man (head + body points)
+      if(hitsPlayer(r)){die();break}
     }
     if(!r.passed&&r.y-r.r>groundY-50){r.passed=true;if(state==='play'){score++;scoreEl.textContent=score;SFX.point(score)}}
     {const m=Math.hypot(r.vx,r.vy),ux=r.vx/m,uy=r.vy/m;for(let k=0;k<3;k++)parts.push({x:r.x-ux*r.r*.5+rnd(-r.r*.45,r.r*.45),y:r.y-uy*r.r*.5+rnd(-r.r*.45,r.r*.45),vx:-ux*rnd(60,140)+rnd(-25,25),vy:-uy*rnd(60,140)+rnd(-25,25),l:rnd(.25,.5),c:['#fff3a0','#ffd23f','#ff8c1a','#ff4d1a'][k+Math.floor(rnd(0,2))],s:r.r*rnd(.45,.75),f:1})}
@@ -418,6 +434,12 @@ function draw(){
   for(const r of rocks){const m=Math.hypot(r.vx,r.vy),ux=r.vx/m,uy=r.vy/m,gx=r.x-ux*r.r*1.2,gy=r.y-uy*r.r*1.2;
     const gl=ctx.createRadialGradient(gx,gy,0,gx,gy,r.r*2.6);gl.addColorStop(0,'rgba(255,170,40,.55)');gl.addColorStop(1,'rgba(255,80,20,0)');
     ctx.fillStyle=gl;ctx.beginPath();ctx.arc(gx,gy,r.r*2.6,0,7);ctx.fill()}
+  ctx.globalCompositeOperation='source-over';
+  for(const r of rocks){const {ux,uy,L}=tailOf(r),nx=-uy,ny=ux,w0=r.r*.62,fl=1+Math.sin(t*40+r.r)*.06,ex=r.x-ux*L*fl,ey=r.y-uy*L*fl;
+    const g=ctx.createLinearGradient(r.x,r.y,ex,ey);g.addColorStop(0,'rgba(255,240,150,.95)');g.addColorStop(.35,'rgba(255,160,40,.85)');g.addColorStop(1,'rgba(255,70,20,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(r.x+nx*w0,r.y+ny*w0);ctx.quadraticCurveTo(r.x-ux*L*.5+nx*w0*.6,r.y-uy*L*.5+ny*w0*.6,ex,ey);
+    ctx.quadraticCurveTo(r.x-ux*L*.5-nx*w0*.6,r.y-uy*L*.5-ny*w0*.6,r.x-nx*w0,r.y-ny*w0);ctx.closePath();ctx.fill()}
+  ctx.globalCompositeOperation='lighter';
   for(const p of parts){if(!p.f)continue;ctx.globalAlpha=Math.max(0,Math.min(1,p.l*2.2));ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,p.s*(p.l*1.6+.2),0,7);ctx.fill()}
   ctx.globalCompositeOperation='source-over';
   for(const p of parts){if(p.f)continue;ctx.globalAlpha=Math.max(0,Math.min(1,p.l*2));ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,7);ctx.fill()}
