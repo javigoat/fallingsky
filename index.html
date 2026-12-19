@@ -22,9 +22,10 @@
    LAYOUT: full-screen canvas, overlay cards for start / game over */
 :root{color-scheme:light dark}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;background:linear-gradient(#3a9be0 0 60%,#55b843 60%);overflow:hidden;overscroll-behavior:none}
+html{background:#55b843}
+html,body{min-height:100%;background:linear-gradient(#3a9be0 0 60%,#55b843 60%);overflow:hidden;overscroll-behavior:none}
 body{font-family:Nunito,system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-#wrap{position:fixed;inset:0;height:100vh;height:100dvh;display:flex;justify-content:center;background:linear-gradient(#3a9be0 0 60%,#55b843 60%)}
+#wrap{position:fixed;inset:0;min-height:100vh;min-height:100lvh;display:flex;justify-content:center;background:linear-gradient(#3a9be0 0 60%,#55b843 60%)}
 #game{position:relative;width:100%;max-width:520px;height:100%;touch-action:none;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -69,7 +70,7 @@ button.alt{background:#2a9df4;font-size:19px;padding:14px 20px}
     <button id="play">Play</button>
     <p class="best" id="best0"></p>
     <p class="chal" id="chal" hidden></p>
-    <p class="tag">v1.6</p>
+    <p class="tag">v1.7</p>
   </div>
   <div class="card" id="over" hidden>
     <div class="panel">
@@ -211,9 +212,19 @@ const TUNE={
   aim:.45,                                    // chance an asteroid aims at you
   angMin:.25, angMax:.75,                     // tilt from vertical (radians)
   rMin:15, rMax:28,                           // asteroid size
-  tail:3.0                                    // lethal flame tail length (x asteroid radius)
+  tail:3.0,                                   // lethal flame tail length (x asteroid radius)
+  emberSec:.55                                // how long the tail + ground fire linger after impact
 };
 function tailOf(r){const m=Math.hypot(r.vx,r.vy),ux=r.vx/m,uy=r.vy/m;return{ux,uy,L:r.r*TUNE.tail}}
+let embers=[];
+function hitTail(ox,oy,ux,uy,L,w0){            // tapered flame from (ox,oy) back along -u
+  const gy=groundY,x=player.x;
+  for(const[px,py,pr]of[[x,gy-43,9],[x,gy-31,5],[x,gy-20,5],[x,gy-8,5]]){
+    const dx=px-ox,dy=py-oy,k=-(dx*ux+dy*uy);
+    if(k>0&&k<L){const qx=dx+ux*k,qy=dy+uy*k,tr=w0*(1-.75*k/L);if(qx*qx+qy*qy<(tr+pr)**2)return true}
+  }
+  return false;
+}
 function hitsPlayer(r){
   const {ux,uy,L}=tailOf(r),gy=groundY,x=player.x;
   const pts=[[x,gy-43,9],[x,gy-31,5],[x,gy-20,5],[x,gy-8,5]];
@@ -221,9 +232,8 @@ function hitsPlayer(r){
     const dx=px-r.x,dy=py-r.y;
     if(dx*dx+dy*dy<(r.r*.85+pr)**2)return true;          // rock body
     const k=-(dx*ux+dy*uy);                                 // distance back along the tail
-    if(k>0&&k<L){const ox=dx+ux*k,oy=dy+uy*k,tr=r.r*(.6-.45*k/L);if(ox*ox+oy*oy<(tr+pr)**2)return true}
   }
-  return false;
+  return hitTail(r.x,r.y,ux,uy,L,r.r*.62);
 }
 function spawn(){
   const r=rnd(TUNE.rMin,TUNE.rMax);
@@ -237,7 +247,7 @@ function spawn(){
     cr:Array.from({length:3},()=>[rnd(-.45,.45),rnd(-.45,.45),rnd(.13,.25)]),passed:false});
 }
 
-function start(){SFX.init();SFX.start();SFX.musicStart();reset();state='play';startEl.hidden=true;overEl.hidden=true;scoreEl.style.display='block';scoreEl.textContent='0'}
+function start(){embers=[];SFX.init();SFX.start();SFX.musicStart();reset();state='play';startEl.hidden=true;overEl.hidden=true;scoreEl.style.display='block';scoreEl.textContent='0'}
 
 function die(){
   state='dead';SFX.musicStop();SFX.crash();lastScore=score;shake=reduce?0:18;
@@ -283,9 +293,14 @@ function update(dt){
     }
     if(!r.passed&&r.y-r.r>groundY-50){r.passed=true;if(state==='play'){score++;scoreEl.textContent=score;SFX.point(score)}}
     {const m=Math.hypot(r.vx,r.vy),ux=r.vx/m,uy=r.vy/m;for(let k=0;k<3;k++)parts.push({x:r.x-ux*r.r*.5+rnd(-r.r*.45,r.r*.45),y:r.y-uy*r.r*.5+rnd(-r.r*.45,r.r*.45),vx:-ux*rnd(60,140)+rnd(-25,25),vy:-uy*rnd(60,140)+rnd(-25,25),l:rnd(.25,.5),c:['#fff3a0','#ffd23f','#ff8c1a','#ff4d1a'][k+Math.floor(rnd(0,2))],s:r.r*rnd(.45,.75),f:1})}
-    if(r.y+r.r>=groundY&&!r.boom){r.boom=true;if(state==='play')SFX.thud();for(let i=0;i<8;i++)parts.push({x:r.x,y:groundY,vx:rnd(-160,160),vy:rnd(-220,-60),l:rnd(.3,.6),c:'#8a6a4f'})}
+    if(r.y+r.r>=groundY&&!r.boom){r.boom=true;{const{ux,uy,L}=tailOf(r);embers.push({x:r.x,y:r.y,ux,uy,L,w0:r.r*.62,pr:r.r*1.05,l:TUNE.emberSec,m:TUNE.emberSec})}if(state==='play')SFX.thud();for(let i=0;i<8;i++)parts.push({x:r.x,y:groundY,vx:rnd(-160,160),vy:rnd(-220,-60),l:rnd(.3,.6),c:'#8a6a4f'})}
   }
   rocks=rocks.filter(r=>!r.boom&&r.x>-W&&r.x<W*2);
+  // embers: the tail keeps pouring into the ground for a moment + a burning patch on the grass
+  for(const e of embers){e.l-=dt;
+    if(state==='play'){const f=Math.max(0,e.l/e.m);
+      if(hitTail(e.x,e.y,e.ux,e.uy,e.L*f,e.w0)||(Math.abs(player.x-e.x)<e.pr*(.55+.45*f)+5)){die();break}}}
+  embers=embers.filter(e=>e.l>0);
   for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=(p.s?0:600)*dt;p.l-=dt}
   parts=parts.filter(p=>p.l>0);
   shake=Math.max(0,shake-dt*40);
@@ -430,16 +445,23 @@ function draw(){
   if(shake)ctx.translate(rnd(-shake,shake),rnd(-shake,shake));
   drawBg();
   // flame glow behind each rock
-  ctx.globalCompositeOperation='lighter';
+  ctx.globalCompositeOperation='source-over';
   for(const r of rocks){const m=Math.hypot(r.vx,r.vy),ux=r.vx/m,uy=r.vy/m,gx=r.x-ux*r.r*1.2,gy=r.y-uy*r.r*1.2;
-    const gl=ctx.createRadialGradient(gx,gy,0,gx,gy,r.r*2.6);gl.addColorStop(0,'rgba(255,170,40,.55)');gl.addColorStop(1,'rgba(255,80,20,0)');
+    const gl=ctx.createRadialGradient(gx,gy,0,gx,gy,r.r*2.6);gl.addColorStop(0,'rgba(255,150,40,.35)');gl.addColorStop(1,'rgba(255,80,20,0)');
     ctx.fillStyle=gl;ctx.beginPath();ctx.arc(gx,gy,r.r*2.6,0,7);ctx.fill()}
   ctx.globalCompositeOperation='source-over';
   for(const r of rocks){const {ux,uy,L}=tailOf(r),nx=-uy,ny=ux,w0=r.r*.62,fl=1+Math.sin(t*40+r.r)*.06,ex=r.x-ux*L*fl,ey=r.y-uy*L*fl;
     const g=ctx.createLinearGradient(r.x,r.y,ex,ey);g.addColorStop(0,'rgba(255,240,150,.95)');g.addColorStop(.35,'rgba(255,160,40,.85)');g.addColorStop(1,'rgba(255,70,20,0)');
     ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(r.x+nx*w0,r.y+ny*w0);ctx.quadraticCurveTo(r.x-ux*L*.5+nx*w0*.6,r.y-uy*L*.5+ny*w0*.6,ex,ey);
     ctx.quadraticCurveTo(r.x-ux*L*.5-nx*w0*.6,r.y-uy*L*.5-ny*w0*.6,r.x-nx*w0,r.y-ny*w0);ctx.closePath();ctx.fill()}
-  ctx.globalCompositeOperation='lighter';
+  for(const e of embers){const f=Math.max(0,e.l/e.m),L=e.L*f,nx=-e.uy,ny=e.ux,ex=e.x-e.ux*L,ey=e.y-e.uy*L,w=e.w0;
+    if(L>4){const g=ctx.createLinearGradient(e.x,e.y,ex,ey);g.addColorStop(0,'rgba(255,220,120,.9)');g.addColorStop(1,'rgba(255,70,20,0)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(e.x+nx*w,e.y+ny*w);ctx.lineTo(ex,ey);ctx.lineTo(e.x-nx*w,e.y-ny*w);ctx.closePath();ctx.fill()}
+    const pw=e.pr*(.55+.45*f),fl=Math.sin(t*50+e.x)*3;
+    const g2=ctx.createRadialGradient(e.x,groundY,2,e.x,groundY,pw+6);g2.addColorStop(0,'rgba(255,245,170,.95)');g2.addColorStop(.6,'rgba(255,140,30,.85)');g2.addColorStop(1,'rgba(230,57,70,0)');
+    ctx.fillStyle=g2;ctx.beginPath();ctx.ellipse(e.x,groundY-2,pw+6,10+pw*.35+fl,0,Math.PI,0);ctx.fill();
+    ctx.fillStyle='rgba(60,30,15,.35)';ctx.beginPath();ctx.ellipse(e.x,groundY+3,pw,4,0,0,7);ctx.fill()}
+  ctx.globalCompositeOperation='source-over';
   for(const p of parts){if(!p.f)continue;ctx.globalAlpha=Math.max(0,Math.min(1,p.l*2.2));ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,p.s*(p.l*1.6+.2),0,7);ctx.fill()}
   ctx.globalCompositeOperation='source-over';
   for(const p of parts){if(p.f)continue;ctx.globalAlpha=Math.max(0,Math.min(1,p.l*2));ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,7);ctx.fill()}
@@ -466,7 +488,7 @@ muteBtn.onclick=e=>{e.stopPropagation();SFX.init();SFX.toggle();drawMute();if(!S
 document.addEventListener('visibilitychange',()=>{if(document.hidden)SFX.musicStop();else if(state==='play')SFX.musicStart()});
 resize();reset();requestAnimationFrame(loop);
 // ---- auto-update: check version.json on open and whenever the app comes back ----
-const APPV='1.6';
+const APPV='1.7';
 let swReg=null;
 try{if('serviceWorker' in navigator&&location.hostname.endsWith('github.io'))navigator.serviceWorker.register('sw.js').then(r=>swReg=r)}catch(e){}
 async function checkUpdate(){
