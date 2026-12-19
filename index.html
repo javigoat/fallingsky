@@ -69,7 +69,7 @@ button.alt{background:#2a9df4;font-size:19px;padding:14px 20px}
     <button id="play">Play</button>
     <p class="best" id="best0"></p>
     <p class="chal" id="chal" hidden></p>
-    <p class="tag">v1.5</p>
+    <p class="tag">v1.6</p>
   </div>
   <div class="card" id="over" hidden>
     <div class="panel">
@@ -465,7 +465,24 @@ muteBtn.addEventListener('pointerdown',e=>e.stopPropagation());
 muteBtn.onclick=e=>{e.stopPropagation();SFX.init();SFX.toggle();drawMute();if(!SFX.muted)SFX.tap()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)SFX.musicStop();else if(state==='play')SFX.musicStart()});
 resize();reset();requestAnimationFrame(loop);
-try{if('serviceWorker' in navigator&&location.hostname.endsWith('github.io'))navigator.serviceWorker.register('sw.js')}catch(e){}
+// ---- auto-update: check version.json on open and whenever the app comes back ----
+const APPV='1.6';
+let swReg=null;
+try{if('serviceWorker' in navigator&&location.hostname.endsWith('github.io'))navigator.serviceWorker.register('sw.js').then(r=>swReg=r)}catch(e){}
+async function checkUpdate(){
+  if(!location.hostname.endsWith('github.io')||state==='play')return;
+  try{
+    const j=await (await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json();
+    if(j.v&&j.v!==APPV){
+      let n=0;try{n=+sessionStorage.getItem('fsUpd')||0;sessionStorage.setItem('fsUpd',n+1)}catch(e){}
+      if(n>2)return;                                   // never loop
+      try{await swReg?.update()}catch(e){}
+      location.replace(location.pathname+'?v='+j.v+location.hash);
+    }
+  }catch(e){}
+}
+checkUpdate();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 }
 </script>
 </body>

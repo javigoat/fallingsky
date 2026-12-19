@@ -1,5 +1,5 @@
 // Offline support: cache the game shell, serve cache first, refresh in background.
-const CACHE = 'falling-sky-v4';
+const CACHE = 'falling-sky-v5';
 const FILES = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -12,9 +12,10 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).pathname.endsWith('version.json')) return; // always live
   // pages: network first so updates show up right away
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).then(res => { const c = res.clone(); caches.open(CACHE).then(x => x.put('./index.html', c)); return res; })
+    e.respondWith(fetch(e.request.url, { cache: 'no-store' }).then(res => { const c = res.clone(); caches.open(CACHE).then(x => x.put('./index.html', c)); return res; })
       .catch(() => caches.match('./index.html')));
     return;
   }
